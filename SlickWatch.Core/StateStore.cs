@@ -23,6 +23,11 @@ public sealed class StateStore(string directory)
                     ?? throw new JsonException("Empty saved state.");
                 state.Settings.Validate();
                 state.Mobile ??= new();
+                state.Watches ??= [];
+                state.Email ??= new();
+                state.EmailedWatchDeals ??= [];
+                foreach (var watch in state.Watches) watch.Validate();
+                state.Email.Validate();
                 if (state.Version != 1 || state.Deals is null || state.Alerts is null || state.AcknowledgedDeals is null || state.InitializedFeeds is null)
                     throw new JsonException("Unrecognized saved state.");
                 state.Deals = state.Deals.Where(d => FeedParser.IsDealUrl(d.Url) && !string.IsNullOrWhiteSpace(d.Id))

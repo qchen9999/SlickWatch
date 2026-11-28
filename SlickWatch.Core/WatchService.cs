@@ -1,6 +1,6 @@
 namespace SlickWatch.Core;
 
-public sealed class WatchService(WatchState state, StateStore store, IFeedClient client)
+public sealed class WatchService(WatchState state, StateStore store, IFeedClient client, IWatchEmailSender? emailSender = null)
 {
     private readonly SemaphoreSlim _pollGate = new(1, 1);
     public WatchState State => state;
@@ -140,6 +140,12 @@ public sealed class WatchService(WatchState state, StateStore store, IFeedClient
                 }
                 Changed?.Invoke();
                 await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
+            }
+            if (successfulFeeds > 0 && !Paused && !cancellationToken.IsCancellationRequested)
+            {
+                try { await WatchEmailDelivery.DeliverAsync(state, store, emailSender ?? new SmtpWatchEmailSender(), cancellationToken); }
+                catch (Exception ex) when (ex is System.Net.Mail.SmtpException or InvalidOperationException or ArgumentException or IOException or UnauthorizedAccessException || ex is OperationCanceledException && !cancellationToken.IsCancellationRequested)
+                { errors.Add("Email delivery failed; will retry next check. " + ex.Message); }
             }
             if (successfulFeeds > 0) state.LastPollAt = DateTimeOffset.UtcNow;
             state.Deals.RemoveAll(d => !d.Saved && d.LastSeenAt < DateTimeOffset.UtcNow.AddDays(-7));

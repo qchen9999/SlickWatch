@@ -24,6 +24,7 @@
     <PackageReference Include="Xamarin.AndroidX.Lifecycle.Process" Version="2.11.0.1" />
     <PackageReference Include="Xamarin.AndroidX.Lifecycle.ViewModelSavedState" Version="2.11.0.1" />
     <ProjectReference Include="../SlickWatch.Core/SlickWatch.Core.csproj" />
+    <Compile Include="../SlickWatch.App/WatchesEditor.cs" Link="WatchesEditor.cs" />
     <Compile Include="../SlickWatch.App/RemoteImage.cs" Link="RemoteImage.cs" />
     <AndroidResource Include="../packaging/linux/SlickWatch.png" Link="Resources/drawable/radar.png" />
   </ItemGroup>

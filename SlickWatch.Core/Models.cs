@@ -75,6 +75,9 @@ public sealed class MobilePreferences
 public sealed class WatchState
 {
     public int Version { get; set; } = 1;
+    public List<SavedWatch> Watches { get; set; } = [];
+    public EmailSettings Email { get; set; } = new();
+    public HashSet<string> EmailedWatchDeals { get; set; } = [];
     public WatchSettings Settings { get; set; } = new();
     public MobilePreferences Mobile { get; set; } = new();
     public List<Deal> Deals { get; set; } = [];

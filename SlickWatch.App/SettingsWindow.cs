@@ -34,6 +34,7 @@ public sealed class SettingsWindow : Window
         var sound = Check("Play a sound with alerts (Windows)", settings.Sound); sound.IsEnabled = OperatingSystem.IsWindows();
         var startup = Check("Start SlickWatch when I sign in", settings.StartWithWindows);
         AddText("First-time feeds load silently. Each qualifying deal alerts once, even after a restart. Muted alerts still appear in history. Closing the window keeps watching. On Linux, it minimizes so it remains accessible without tray support. Use Exit SlickWatch to stop the app.");
+        var watches = new WatchesEditor(app.Watcher.State); panel.Children.Add(watches);
         var message = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.Firebrick, Margin = new Thickness(0, 10, 0, 10) };
         footer.Children.Add(message);
         var save = new Button { Content = "Save preferences", Classes = { "primary" }, Margin = new Thickness(0, 8, 0, 0) };
@@ -50,10 +51,16 @@ public sealed class SettingsWindow : Window
                     Sound = sound.IsChecked == true, StartWithWindows = startup.IsChecked == true
                 };
                 next.Validate();
+                var nextWatches = watches.ReadWatches();
+                var nextEmail = watches.ReadEmail();
+                var oldWatches = app.Watcher.State.Watches;
+                var oldEmail = app.Watcher.State.Email;
                 if (next.StartWithWindows != settings.StartWithWindows) SetStartup(next.StartWithWindows);
                 app.Watcher.State.Settings = next;
-                if (await app.SaveAsync()) { app.Dashboard.UpdateView(); Close(); }
-                else { app.Watcher.State.Settings = settings; if (next.StartWithWindows != settings.StartWithWindows) SetStartup(settings.StartWithWindows); message.Text = "Preferences could not be saved. Check the data folder is writable."; }
+                app.Watcher.State.Watches = nextWatches;
+                app.Watcher.State.Email = nextEmail;
+                if (await app.SaveAsync()) { watches.ApplyPassword(); app.Dashboard.UpdateView(); Close(); }
+                else { app.Watcher.State.Watches = oldWatches; app.Watcher.State.Email = oldEmail; app.Watcher.State.Settings = settings; if (next.StartWithWindows != settings.StartWithWindows) SetStartup(settings.StartWithWindows); message.Text = "Preferences could not be saved. Check the data folder is writable."; }
             }
             catch (Exception ex) when (ex is ArgumentException or FormatException or OverflowException or System.Security.SecurityException or UnauthorizedAccessException or IOException)
             { message.Text = ex.Message; }

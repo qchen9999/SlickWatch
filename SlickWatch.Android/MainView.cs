@@ -203,6 +203,7 @@ public sealed class MainView : UserControl
             if (!PhoneServices.NotificationsAllowed) { status.Text = "Allow notifications first, then send a test."; return; }
             PhoneServices.TestNotification(); status.Text = "Test sent. Check your notification shade.";
         }));
+        var watches = new SlickWatch.App.WatchesEditor(state); panel.Children.Add(watches);
         panel.Children.Add(AsyncButton("Save settings", async () =>
         {
             var updated = new WatchSettings
@@ -213,9 +214,10 @@ public sealed class MainView : UserControl
                 Notifications = notifications.IsChecked == true
             };
             updated.Validate();
+            var nextWatches = watches.ReadWatches(); var nextEmail = watches.ReadEmail();
             bool backgroundEnabled = background.IsChecked == true;
-            await PhoneServices.UpdateAsync(s => { s.Settings = updated; s.Mobile.BackgroundChecks = backgroundEnabled; s.Mobile.NextCheckAt = null; });
-            settingsOpen = false; Reload();
+            await PhoneServices.UpdateAsync(s => { s.Settings = updated; s.Watches = nextWatches; s.Email = nextEmail; s.Mobile.BackgroundChecks = backgroundEnabled; s.Mobile.NextCheckAt = null; });
+            watches.ApplyPassword(); settingsOpen = false; Reload();
         }));
         panel.Children.Add(Text("SlickWatch Android preview · 0.1.0\nSaved only on this device. No account or server required. Not affiliated with Slickdeals.", 11));
         return new ScrollViewer { Content = panel, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };

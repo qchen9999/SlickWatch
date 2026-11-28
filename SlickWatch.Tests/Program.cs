@@ -361,6 +361,76 @@ AsyncTest("Disabling mobile background checks still permits foreground checks", 
     finally { Directory.Delete(dir, true); }
 });
 
+Test("Saved watches combine inclusive criteria and enforce keywords and exclusions", () =>
+{
+    var w = new SavedWatch { Name = "SSD", Keywords = "Samsung, 2TB", Exclusions = "used, refurbished", MaximumPrice = 130, MinimumScore = 40, MinimumComments = 50 };
+    w.Validate();
+    var d = Deal(40, 50); d.Title = "Samsung 2TB SSD $130.00";
+    Assert(w.Matches(d)); d.Score = 39; Assert(!w.Matches(d));
+    w.MatchAny = true; Assert(w.Matches(d));
+    d.Title += " refurbished"; Assert(!w.Matches(d));
+    d.Title = "Samsung SSD $100"; Assert(!w.Matches(d));
+    d.Title = "Samsung 2TB SSD $100"; d.Expired = true; Assert(!w.Matches(d));
+    d.Expired = false; w.Enabled = false; Assert(!w.Matches(d));
+});
+Test("Price rules reject unknown, alternate, non-USD and ambiguous prices", () =>
+{
+    foreach (var title in new[] { "SSD", "SSD $100 or $120", "SSD $100 CAD", "SSD $100/month", "SSD was $100", "SSD $100-120", "Save $20 on SSD", "SSD $1.234", "SSD $1,23", "SSD €100", "SSD $0" })
+        Assert(SavedWatch.TitlePrice(title) is null, title);
+    Assert(SavedWatch.TitlePrice("SSD $1,299.99") == 1299.99m);
+    var w = new SavedWatch { Name = "SSD", Keywords = "ssd", MaximumPrice = 100 };
+    var d = Deal(); d.Title = "SSD unknown price"; Assert(!w.Matches(d));
+    w.MinimumScore = 40; w.MatchAny = true; Assert(!w.Matches(d));
+    d.Score = 40; Assert(w.Matches(d));
+    w.MaximumPrice = null; w.MinimumScore = null; Assert(w.Matches(d));
+});
+Test("Saved watch validation rejects empty interests and invalid limits", () =>
+{
+    foreach (var w in new[] { new SavedWatch(), new SavedWatch { Name = "SSD", Keywords = ", ," }, new SavedWatch { Name = "SSD", Keywords = "ssd", MaximumPrice = -1 }, new SavedWatch { Name = "SSD", Keywords = "ssd", MinimumComments = -1 } })
+    {
+        try { w.Validate(); throw new Exception("Accepted invalid watch"); } catch (ArgumentException) { }
+    }
+});
+AsyncTest("Watch email persists delivery independently per watch and retries failures", async () =>
+{
+    var dir = Temp();
+    try
+    {
+        var store = new StateStore(dir);
+        var d = Deal(40); d.Title = "SSD $99";
+        var state = new WatchState { Email = new() { Enabled = true, Host = "smtp.example.com", From = "sender@example.com", Recipient = "reader@example.com" }, Deals = [d], Watches = [new() { Name = "SSD", Keywords = "SSD", MaximumPrice = 100 }, new() { Name = "Popular SSD", Keywords = "SSD", MinimumScore = 40 }] };
+        var sender = new FakeEmailSender { Fail = true };
+        try { await WatchEmailDelivery.DeliverAsync(state, store, sender, default); throw new Exception("Failure swallowed"); } catch (System.Net.Mail.SmtpException) { }
+        Assert(state.EmailedWatchDeals.Count == 0);
+        sender.Fail = false;
+        await WatchEmailDelivery.DeliverAsync(state, store, sender, default);
+        Assert(sender.Sent == 2); Assert(state.EmailedWatchDeals.Count == 2);
+        var loaded = store.Load(); Assert(loaded.Watches.Count == 2 && loaded.Email.Enabled);
+        await WatchEmailDelivery.DeliverAsync(loaded, store, sender, default); Assert(sender.Sent == 2);
+        loaded.Email.Enabled = false; loaded.EmailedWatchDeals.Clear();
+        await WatchEmailDelivery.DeliverAsync(loaded, store, sender, default); Assert(sender.Sent == 2);
+        loaded.Email.Enabled = true; loaded.Settings.Frontpage = false;
+        await WatchEmailDelivery.DeliverAsync(loaded, store, sender, default); Assert(sender.Sent == 2);
+        Assert(!File.ReadAllText(Path.Combine(dir, "state.json")).Contains("SessionPassword"));
+    }
+    finally { Directory.Delete(dir, true); }
+});
+AsyncTest("Polling emails saved watches even when popup notifications are disabled", async () =>
+{
+    var dir = Temp();
+    try
+    {
+        var state = new WatchState { Settings = new() { Popular = false, Notifications = false }, Email = new() { Enabled = true }, Watches = [new() { Name = "Controller", Keywords = "Controller", MaximumPrice = 48 }] };
+        var sender = new FakeEmailSender();
+        var client = new FakeClient((url, _) => Task.FromResult(new FeedResponse(url.Contains("newsearch") ? Rss() : Page(10, 5))));
+        var watcher = new WatchService(state, new StateStore(dir), client, sender);
+        await watcher.PollAsync(); Assert(sender.Sent == 1);
+        await watcher.PollAsync(); Assert(sender.Sent == 1);
+        Assert(watcher.Error is null, watcher.Error ?? "");
+    }
+    finally { Directory.Delete(dir, true); }
+});
+
 int failed = 0;
 foreach (var test in tests)
 {
@@ -374,4 +444,15 @@ sealed class FakeClient(Func<string, CancellationToken, Task<FeedResponse>> hand
 {
     public int Calls { get; private set; }
     public Task<FeedResponse> GetAsync(string url, bool conditional, CancellationToken cancellationToken) { Calls++; return handler(url, cancellationToken); }
+}
+
+sealed class FakeEmailSender : IWatchEmailSender
+{
+    public int Sent { get; private set; }
+    public bool Fail { get; set; }
+    public Task SendAsync(EmailSettings settings, string subject, string body, CancellationToken token)
+    {
+        if (Fail) throw new System.Net.Mail.SmtpException("Test failure");
+        Sent++; return Task.CompletedTask;
+    }
 }
